@@ -44,7 +44,7 @@ function escapeRegex(value) {
 // GET /api/events - list events with optional filters
 router.get("/", async (req, res, next) => {
   try {
-    const { category, search, createdBy, organizerEmail } = req.query;
+    const { category, search, createdBy, organizerEmail, upcoming, limit } = req.query;
     const filter = {};
 
     if (category && category !== "All") {
@@ -56,12 +56,23 @@ router.get("/", async (req, res, next) => {
     if (organizerEmail) {
       filter.organizerEmail = String(organizerEmail).toLowerCase();
     }
+    if (upcoming === "true") {
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      filter.date = { $gte: startOfToday };
+    }
     if (search) {
       const regex = new RegExp(escapeRegex(String(search).trim()), "i");
       filter.$or = [{ title: regex }, { description: regex }, { location: regex }];
     }
 
-    const events = await Event.find(filter).sort({ date: 1, createdAt: -1 });
+    let query = Event.find(filter).sort({ date: 1, createdAt: -1 });
+    const parsedLimit = Number.parseInt(String(limit ?? ""), 10);
+    if (Number.isFinite(parsedLimit) && parsedLimit > 0) {
+      query = query.limit(parsedLimit);
+    }
+
+    const events = await query;
     res.json({ events });
   } catch (error) {
     next(error);

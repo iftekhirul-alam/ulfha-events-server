@@ -1,6 +1,7 @@
 import express from "express";
 import mongoose from "mongoose";
 import Event from "../models/Event.js";
+import { verifyAuth } from "../middleware/verifyAuth.js";
 
 const router = express.Router();
 
@@ -16,7 +17,6 @@ const UPDATABLE_FIELDS = [
   "capacity",
   "organizerName",
   "organizerEmail",
-  "createdBy",
 ];
 
 function pickEventFields(body = {}) {
@@ -41,10 +41,11 @@ function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// GET /api/events - list events with optional filters
+// GET /api/events - list events with optional filters (public)
 router.get("/", async (req, res, next) => {
   try {
-    const { category, search, createdBy, organizerEmail, upcoming, limit } = req.query;
+    const { category, search, createdBy, organizerEmail, upcoming, limit } =
+      req.query;
     const filter = {};
 
     if (category && category !== "All") {
@@ -63,7 +64,11 @@ router.get("/", async (req, res, next) => {
     }
     if (search) {
       const regex = new RegExp(escapeRegex(String(search).trim()), "i");
-      filter.$or = [{ title: regex }, { description: regex }, { location: regex }];
+      filter.$or = [
+        { title: regex },
+        { description: regex },
+        { location: regex },
+      ];
     }
 
     let query = Event.find(filter).sort({ date: 1, createdAt: -1 });
@@ -79,7 +84,7 @@ router.get("/", async (req, res, next) => {
   }
 });
 
-// GET /api/events/:id - get single event
+// GET /api/events/:id - get single event (public)
 router.get("/:id", async (req, res, next) => {
   try {
     if (!validateIdOrRespond(req.params.id, res)) return;
@@ -95,10 +100,18 @@ router.get("/:id", async (req, res, next) => {
   }
 });
 
-// POST /api/events - create an event
-router.post("/", async (req, res, next) => {
+// POST /api/events - create an event (protected)
+router.post("/", verifyAuth, async (req, res, next) => {
   try {
     const payload = pickEventFields(req.body);
+    payload.createdBy = req.user.id;
+    if (!payload.organizerName && req.user.name) {
+      payload.organizerName = req.user.name;
+    }
+    if (!payload.organizerEmail && req.user.email) {
+      payload.organizerEmail = req.user.email;
+    }
+
     const event = await Event.create(payload);
     res.status(201).json({ event });
   } catch (error) {
@@ -113,15 +126,22 @@ async function updateEventHandler(req, res, next) {
   try {
     if (!validateIdOrRespond(req.params.id, res)) return;
 
+    const existing = await Event.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Event not found" });
+    }
+
+    if (existing.createdBy && existing.createdBy !== req.user.id) {
+      return res
+        .status(403)
+        .json({ message: "You do not have permission to edit this event" });
+    }
+
     const updates = pickEventFields(req.body);
     const event = await Event.findByIdAndUpdate(req.params.id, updates, {
       new: true,
       runValidators: true,
     });
-
-    if (!event) {
-      return res.status(404).json({ message: "Event not found" });
-    }
 
     res.json({ event });
   } catch (error) {
@@ -132,20 +152,27 @@ async function updateEventHandler(req, res, next) {
   }
 }
 
-router.patch("/:id", updateEventHandler);
-router.put("/:id", updateEventHandler);
+router.patch("/:id", verifyAuth, updateEventHandler);
+router.put("/:id", verifyAuth, updateEventHandler);
 
-// DELETE /api/events/:id - delete an event
-router.delete("/:id", async (req, res, next) => {
+// DELETE /api/events/:id - delete an event (protected)
+router.delete("/:id", verifyAuth, async (req, res, next) => {
   try {
     if (!validateIdOrRespond(req.params.id, res)) return;
 
-    const event = await Event.findByIdAndDelete(req.params.id);
-    if (!event) {
+    const existing = await Event.findById(req.params.id);
+    if (!existing) {
       return res.status(404).json({ message: "Event not found" });
     }
 
-    res.json({ message: "Event deleted", id: event._id });
+    if (existing.createdBy && existing.createdBy !== req.user.id) {
+      return res
+        .status(403)
+        .json({ message: "You do not have permission to delete this event" });
+    }
+
+    await Event.findByIdAndDelete(req.params.id);
+    res.json({ message: "Event deleted", id: existing._id });
   } catch (error) {
     next(error);
   }

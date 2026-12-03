@@ -41,6 +41,16 @@ function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function isPastCalendarDate(dateInput) {
+  const parsed = new Date(dateInput);
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+  return parsed <= endOfToday;
+}
+
 // GET /api/events - list events with optional filters (public)
 router.get("/", async (req, res, next) => {
   try {
@@ -114,6 +124,11 @@ router.get("/:id", async (req, res, next) => {
 router.post("/", verifyAuth, async (req, res, next) => {
   try {
     const payload = pickEventFields(req.body);
+    if (payload.date && isPastCalendarDate(payload.date)) {
+      return res
+        .status(400)
+        .json({ message: "Event date must be in the future" });
+    }
     payload.createdBy = req.user.id;
     if (!payload.organizerName && req.user.name) {
       payload.organizerName = req.user.name;
@@ -148,6 +163,11 @@ async function updateEventHandler(req, res, next) {
     }
 
     const updates = pickEventFields(req.body);
+    if (updates.date && isPastCalendarDate(updates.date)) {
+      return res
+        .status(400)
+        .json({ message: "Event date must be in the future" });
+    }
     const event = await Event.findByIdAndUpdate(req.params.id, updates, {
       new: true,
       runValidators: true,

@@ -62,6 +62,17 @@ const eventSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    participants: {
+      type: [
+        {
+          userId: { type: String, required: true },
+          name: { type: String, trim: true, default: "" },
+          email: { type: String, trim: true, lowercase: true, default: "" },
+          joinedAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
   },
   {
     timestamps: true,

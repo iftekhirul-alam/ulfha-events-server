@@ -44,8 +44,15 @@ function escapeRegex(value) {
 // GET /api/events - list events with optional filters (public)
 router.get("/", async (req, res, next) => {
   try {
-    const { category, search, createdBy, organizerEmail, upcoming, limit } =
-      req.query;
+    const {
+      category,
+      search,
+      createdBy,
+      organizerEmail,
+      joinedBy,
+      upcoming,
+      limit,
+    } = req.query;
     const filter = {};
 
     if (category && category !== "All") {
@@ -56,6 +63,9 @@ router.get("/", async (req, res, next) => {
     }
     if (organizerEmail) {
       filter.organizerEmail = String(organizerEmail).toLowerCase();
+    }
+    if (joinedBy) {
+      filter["participants.userId"] = String(joinedBy);
     }
     if (upcoming === "true") {
       const startOfToday = new Date();
@@ -154,6 +164,80 @@ async function updateEventHandler(req, res, next) {
 
 router.patch("/:id", verifyAuth, updateEventHandler);
 router.put("/:id", verifyAuth, updateEventHandler);
+
+// POST /api/events/:id/join - join an event (protected)
+router.post("/:id/join", verifyAuth, async (req, res, next) => {
+  try {
+    if (!validateIdOrRespond(req.params.id, res)) return;
+
+    const existing = await Event.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Event not found" });
+    }
+
+    const participants = Array.isArray(existing.participants)
+      ? existing.participants
+      : [];
+    if (participants.some((p) => p.userId === req.user.id)) {
+      return res
+        .status(409)
+        .json({ message: "You have already joined this event" });
+    }
+
+    const updated = await Event.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        "participants.userId": { $ne: req.user.id },
+        $expr: {
+          $lt: [{ $size: { $ifNull: ["$participants", []] } }, "$capacity"],
+        },
+      },
+      {
+        $push: {
+          participants: {
+            userId: req.user.id,
+            name: req.user.name,
+            email: req.user.email,
+            joinedAt: new Date(),
+          },
+        },
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      return res
+        .status(400)
+        .json({ message: "This event has reached full capacity" });
+    }
+
+    res.json({ message: "Successfully joined the event", event: updated });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// DELETE /api/events/:id/join - leave an event (protected)
+router.delete("/:id/join", verifyAuth, async (req, res, next) => {
+  try {
+    if (!validateIdOrRespond(req.params.id, res)) return;
+
+    const existing = await Event.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ message: "Event not found" });
+    }
+
+    const updated = await Event.findByIdAndUpdate(
+      req.params.id,
+      { $pull: { participants: { userId: req.user.id } } },
+      { new: true }
+    );
+
+    res.json({ message: "Left event successfully", event: updated });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // DELETE /api/events/:id - delete an event (protected)
 router.delete("/:id", verifyAuth, async (req, res, next) => {

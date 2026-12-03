@@ -27,7 +27,13 @@ app.use(express.json());
 
 // Ensure MongoDB connection is ready across both local and Vercel serverless requests
 app.use(async (req, res, next) => {
-  await connectDB();
+  const connected = await connectDB();
+  if (!connected && req.path.startsWith("/api/")) {
+    return res.status(503).json({
+      message:
+        "Database is not connected. Set MONGODB_URI in environment variables and allow access in MongoDB Atlas.",
+    });
+  }
   next();
 });
 

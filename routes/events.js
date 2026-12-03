@@ -141,7 +141,7 @@ async function updateEventHandler(req, res, next) {
       return res.status(404).json({ message: "Event not found" });
     }
 
-    if (existing.createdBy && existing.createdBy !== req.user.id) {
+    if (existing.createdBy !== req.user.id) {
       return res
         .status(403)
         .json({ message: "You do not have permission to edit this event" });
@@ -249,7 +249,7 @@ router.delete("/:id", verifyAuth, async (req, res, next) => {
       return res.status(404).json({ message: "Event not found" });
     }
 
-    if (existing.createdBy && existing.createdBy !== req.user.id) {
+    if (existing.createdBy !== req.user.id) {
       return res
         .status(403)
         .json({ message: "You do not have permission to delete this event" });

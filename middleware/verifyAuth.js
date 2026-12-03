@@ -4,10 +4,14 @@ let cachedJwksUrl = null;
 let cachedJwks = null;
 
 function getJwks() {
-  const clientUrl = (process.env.CLIENT_URL || "http://localhost:3000").replace(
-    /\/+$/,
-    ""
-  );
+  const rawOrigin =
+    process.env.AUTH_JWKS_ORIGIN ||
+    process.env.CLIENT_URL ||
+    "http://localhost:3000";
+  const clientUrl = rawOrigin
+    .split(",")[0]
+    .trim()
+    .replace(/\/+$/, "");
   const jwksUrl = `${clientUrl}/api/auth/jwks`;
 
   if (!cachedJwks || cachedJwksUrl !== jwksUrl) {

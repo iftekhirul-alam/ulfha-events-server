@@ -6,15 +6,30 @@ import eventsRouter from "./routes/events.js";
 
 const app = express();
 const port = process.env.PORT || 8000;
-const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
+
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:3000")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 
 app.use(
   cors({
-    origin: clientUrl,
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin.replace(/\/+$/, ""))) {
+        return callback(null, true);
+      }
+      return callback(new Error("Not allowed by CORS"));
+    },
     credentials: true,
   })
 );
 app.use(express.json());
+
+// Ensure MongoDB connection is ready across both local and Vercel serverless requests
+app.use(async (req, res, next) => {
+  await connectDB();
+  next();
+});
 
 function sendHealth(req, res) {
   res.json({
@@ -44,4 +59,8 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;

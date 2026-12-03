@@ -7,6 +7,8 @@ const READY_STATES = {
   3: "disconnecting",
 };
 
+let connectPromise = null;
+
 /**
  * Returns the current Mongoose connection status label.
  */
@@ -16,9 +18,17 @@ export function getDbStatus() {
 
 /**
  * Connects to MongoDB using MONGODB_URI if configured.
- * Returns true if connected, false if skipped or failed.
+ * Reuses an existing connection or in-flight promise for serverless environments.
  */
 export async function connectDB() {
+  if (mongoose.connection.readyState === 1) {
+    return true;
+  }
+
+  if (connectPromise) {
+    return connectPromise;
+  }
+
   const uri = (process.env.MONGODB_URI || process.env.MONGO_URI || "").trim();
 
   if (!uri) {
@@ -28,15 +38,22 @@ export async function connectDB() {
     return false;
   }
 
-  try {
-    const conn = await mongoose.connect(uri, {
+  connectPromise = mongoose
+    .connect(uri, {
       dbName: process.env.DB_NAME || "ulfha-events",
       serverSelectionTimeoutMS: 5000,
+    })
+    .then((conn) => {
+      console.log(`MongoDB connected: ${conn.connection.host}/${conn.connection.name}`);
+      return true;
+    })
+    .catch((error) => {
+      console.error("MongoDB connection failed:", error.message);
+      return false;
+    })
+    .finally(() => {
+      connectPromise = null;
     });
-    console.log(`MongoDB connected: ${conn.connection.host}/${conn.connection.name}`);
-    return true;
-  } catch (error) {
-    console.error("MongoDB connection failed:", error.message);
-    return false;
-  }
+
+  return connectPromise;
 }
